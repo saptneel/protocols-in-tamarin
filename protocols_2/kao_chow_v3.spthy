@@ -1,0 +1,116 @@
+theory kao_chow_v3
+    configuration: "--auto-sources"
+begin
+ 
+builtins: symmetric-encryption
+ 
+rule Register:
+  [ Fr(~k) ]
+  --[ KeyReg($X, ~k) ]->
+  [ !Ltk($X, ~k) ]
+ 
+ 
+rule Reveal:
+  [ !Ltk($X, k) ]
+  --[ Reveal($X) ]->
+  [ Out(k) ]
+ 
+restriction Unique_Key:
+  "All X k1 k2 #i #j. KeyReg(X, k1) @ #i & KeyReg(X, k2) @ #j ==> #i = #j"
+ 
+restriction Neq:
+  "All x #i. Neq(x, x) @ #i ==> F"
+ 
+ 
+rule A_1:
+  [ Fr(~Na), !Ltk($A, kas) ]
+  --[ Neq($A, $B) ]->
+  [ StateA1($A, $B, ~Na, kas), Out(<$A, $B, ~Na>) ]
+ 
+ 
+rule S_1:
+  let
+    mA = senc(<$A, $B, Na, ~Kab, ~Kt>, kas)
+    mB = senc(<$A, $B, Na, ~Kab, ~Kt>, kbs)
+  in
+  [ In(<$A, $B, Na>), Fr(~Kab), Fr(~Kt), !Ltk($A, kas), !Ltk($B, kbs) ]
+  --[ Neq($A, $B), Server_Keys($A, $B, Na, ~Kab, ~Kt) ]->
+  [ Out(<mA, mB>) ]
+ 
+ 
+rule B_1:
+  let
+    mB = senc(<$A, $B, Na, Kab, Kt>, kbs)
+    authB = senc(<Na, Kab>, Kt)
+    ticket = senc(<$A, $B, ~Ta, Kab>, kbs)
+  in
+  [ In(<mA, mB>), Fr(~Nb), Fr(~Ta), !Ltk($B, kbs) ]
+  --[ Running_B($B, $A, Na, Kab) ]->
+  [ StateB1($B, $A, Na, ~Nb, ~Ta, Kab, Kt, kbs), Out(<mA, authB, ~Nb, ticket>) ]
+ 
+ 
+rule A_2:
+  let
+    mA    = senc(<$A, $B, ~Na, Kab, Kt>, kas)
+    authB = senc(<~Na, Kab>, Kt)
+    authA = senc(<Nb, Kab>, Kt)
+  in
+  [ StateA1($A, $B, ~Na, kas), In(<mA, authB, Nb, ticket>) ]
+  --[ Commit_A($A, $B, ~Na, Kab), Running_A($A, $B, ~Na, Nb, Kab), Secret_A($A, $B, Kab)]->
+  [ Out(<authA, ticket>) ]
+ 
+ 
+rule B_2:
+  let
+    authA  = senc(<~Nb, Kab>, Kt)
+    ticket = senc(<$A, $B, ~Ta, Kab>, kbs)
+  in
+  [ StateB1($B, $A, Na, ~Nb, ~Ta, Kab, Kt, kbs), In(<authA, ticket>) ]
+  --[ Commit_B($B, $A, Na, ~Nb, Kab), Secret_B($A, $B, Kab) ]->
+  [ ]
+ 
+ 
+ 
+lemma executable:
+  exists-trace
+  "Ex A B Na Nb Kab Kt #i #j #k.
+      Server_Keys(A, B, Na, Kab, Kt) @ i
+    & Commit_A(A, B, Na, Kab) @ j
+    & Commit_B(B, A, Na, Nb, Kab) @ k
+    & i < j
+    & j < k
+    & not (Ex X #r. Reveal(X) @ #r)"
+ 
+lemma secrecy_Kab_A:
+  "All A B Kab #i.
+    Secret_A(A, B, Kab) @ #i
+    ==> not (Ex #j. K(Kab) @ #j)
+      | (Ex #r. Reveal(A) @ #r)
+      | (Ex #r. Reveal(B) @ #r)"
+ 
+lemma secrecy_Kab_B:
+  "All A B Kab #i.
+    Secret_B(A, B, Kab) @ #i
+    ==> not (Ex #j. K(Kab) @ #j)
+      | (Ex #r. Reveal(A) @ #r)
+      | (Ex #r. Reveal(B) @ #r)"
+ 
+lemma injective_agreement_A:
+  "All A B x y #i.
+    Commit_A(A, B, x, y) @ i
+    ==> (Ex #j. Running_B(B, A, x, y) @ j
+              & j < i
+              & not (Ex A2 B2 #i2. Commit_A(A2, B2, x, y) @ i2 & not (#i2 = #i)))
+      | (Ex #r. Reveal(A) @ #r)
+      | (Ex #r. Reveal(B) @ #r)"
+ 
+lemma injective_agreement_B:
+  "All B A x y z #i.
+    Commit_B(B, A, x, y, z) @ #i
+    ==> (Ex #j. Running_A(A, B, x, y, z) @ j
+              & j < i
+              & not (Ex B2 A2 #i2. Commit_B(B2, A2, x, y, z) @ i2 & not (#i2 = #i)))
+      | (Ex #r. Reveal(A) @ #r)
+      | (Ex #r. Reveal(B) @ #r)"
+ 
+end

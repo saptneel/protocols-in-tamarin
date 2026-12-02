@@ -1,1 +1,1 @@
-Several mistakes in early implementation. Signing can be implemented better. To be edited!
+Issues resolved, explanation and traces to be added.

@@ -1,5 +1,4 @@
 theory double_aenc
-    // configuration: "--auto-sources"
 begin
 
 builtins: asymmetric-encryption

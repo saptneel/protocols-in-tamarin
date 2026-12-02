@@ -1,0 +1,128 @@
+theory bulls_protocol
+begin
+ 
+builtins: xor, symmetric-encryption
+ 
+restriction Unique_Key:
+    "All X k1 k2 #i #j. KeyReg(X, k1) @ i & KeyReg(X, k2) @ j ==> #i = #j"
+ 
+rule Register_Key:
+    [Fr(~k)]
+    --[KeyReg($X, ~k)]->
+    [!Ltk($X, ~k)]
+ 
+rule A_Init:
+    let Xa = <senc(<$A, $B, ~Na>, kAS), $A, $B, ~Na>
+    in
+    [Fr(~Na), !Ltk($A, kAS)]
+    -->
+    [Out(Xa), StateA1($A, $B, ~Na, kAS)]
+ 
+rule B_Forward:
+    let Xb = <senc(<$B, $C, ~Nb, Xa>, kBS), $B, $C, ~Nb, Xa>
+    in
+    [Fr(~Nb), !Ltk($B, kBS), In(Xa)]
+    -->
+    [Out(Xb), StateB1($B, $C, ~Nb, kBS)]
+ 
+rule C_Forward:
+    let Xc = <senc(<$C, $S, ~Nc, Xb>, kCS), $C, $S, ~Nc, Xb>
+    in
+    [Fr(~Nc), !Ltk($C, kCS), In(Xb)]
+    -->
+    [Out(Xc), StateC1($C, $S, ~Nc, kCS)]
+ 
+rule Server:
+    let Xa = <senc(<$A, $B, Na>, kAS), $A, $B, Na>
+        Xb = <senc(<$B, $C, Nb, Xa>, kBS), $B, $C, Nb, Xa>
+        Xc = <senc(<$C, $S, Nc, Xb>, kCS), $C, $S, Nc, Xb>
+        keyAB = <$A, $B, (~Kab XOR senc(Na, kAS)), senc(<$A, $B, Na>, ~Kab)>
+        keyBA = <$B, $A, (~Kab XOR senc(Nb, kBS)), senc(<$B, $A, Nb>, ~Kab)>
+        keyBC = <$B, $C, (~Kbc XOR senc(Nb, kBS)), senc(<$B, $C, Nb>, ~Kbc)>
+        keyCB = <$C, $B, (~Kbc XOR senc(Nc, kCS)), senc(<$C, $B, Nc>, ~Kbc)>
+    in
+    [In(Xc), !Ltk($A, kAS), !Ltk($B, kBS), !Ltk($C, kCS), Fr(~Kab), Fr(~Kbc)]
+    --[ServerInit($S, $A, $B, $C, ~Kab, ~Kbc)]->
+    [Out(<keyAB, keyBA, keyBC, keyCB>)]
+ 
+rule C_Recv:
+    let xorCB = Kbc XOR senc(Nc, kCS)
+        //xorCB = Kbc ⊕ senc(~Nc, kCS)
+        sencCB = senc(<$C, B, Nc>, Kbc)
+        keyCB = <$C, B, xorCB, sencCB>
+    in
+    [StateC1($C, $S, Nc, kCS), In(<keyAB, keyBA, keyBC, keyCB>)]
+    --[CommitC($C, B, Kbc)]->
+    [Out(<keyAB, keyBA, keyBC>) ]
+ 
+rule B_Recv:
+    let xorBA = Kab XOR senc(Nb, kBS)
+        xorBC = Kbc XOR senc(Nb, kBS)
+        // xorBA = Kab ⊕ senc(~Nb, kBS)
+        // xorBC = Kbc ⊕ senc(~Nb, kBS)
+        sencBA = senc(<$B, A, Nb>, Kab)
+        sencBC = senc(<$B, C, Nb>, Kbc)
+        keyBA = <$B, A, xorBA, sencBA>
+        keyBC = <$B, C, xorBC, sencBC>
+    in
+    [StateB1($B, C, Nb, kBS),
+        In(<keyAB, keyBA, keyBC>)]
+    --[CommitB($B, A, C, Kab, Kbc), SecretBC($B, C, Kbc)]->
+    [Out(keyAB)]
+ 
+rule A_Recv:
+    let xorAB = Kab XOR senc(Na, kAS)
+        //xorAB = Kab ⊕ senc(~Na, kAS)
+        sencAB = senc(<$A, B, Na>, Kab)
+        keyAB = <$A, B, xorAB, sencAB>
+    in  
+    [StateA1($A, B, Na, kAS), In(keyAB)]
+    --[CommitA($A, B, Kab), SecretAB($A, B, Kab)]->
+    []
+ 
+rule Compromise_Node:
+    [!Ltk($X, ~k) ]
+    --[Compromised($X)]->
+    [Out(~k)]
+ 
+lemma executable:
+    exists-trace
+    "Ex S A B C Kab Kbc #i #j #k #l.
+    CommitA(A, B, Kab) @ i
+    & CommitB(B, A, C, Kab, Kbc) @ j
+    & CommitC(C, B, Kbc) @ k
+    & ServerInit(S, A, B, C, Kab, Kbc) @ l
+    & not (Ex #m. Compromised(A) @ m)
+    & not (Ex #m. Compromised(B) @ m)
+    & not (Ex #m. Compromised(C) @ m)"
+ 
+lemma secrecy_Kab:
+    "All A B Kab #i. (SecretAB(A, B, Kab) @ i)
+    ==> not (Ex #j. K(Kab) @ j)
+        | (Ex #k. Compromised(A) @ k)
+        | (Ex #k. Compromised(B) @ k)"
+ 
+ 
+lemma secrecy_Kbc:
+    "All B C Kbc #i. (SecretBC(B, C, Kbc) @ i)
+    ==> not (Ex #j. K(Kbc) @ j)
+        | (Ex #k. Compromised(B) @ k)
+        | (Ex #k. Compromised(C) @ k)"
+ 
+lemma auth_A:
+    "All A B Kab #i. CommitA(A, B, Kab) @ i
+    ==> (Ex S C Kbc #j. ServerInit(S, A, B, C, Kab, Kbc) @ j & j < i)
+            & (All #k. CommitA(A, B, Kab) @ k ==> #i = #k)"
+ 
+lemma auth_B:
+    "All B A C Kab Kbc #i. CommitB(B, A, C, Kab, Kbc) @ i
+    ==> (Ex S #j. ServerInit(S, A, B, C, Kab, Kbc) @ j
+                            & j < i)
+            & (All #k. CommitB(B, A, C, Kab, Kbc) @ k ==> #i = #k)"
+ 
+lemma auth_C:
+    "All C B Kbc #i. CommitC(C, B, Kbc) @ i
+    ==> (Ex S A Kab #j. ServerInit(S, A, B, C, Kab, Kbc) @ j & j < i)
+            & (All #k. CommitC(C, B, Kbc) @ k ==> #i = #k)   "
+ 
+end

@@ -1,2 +1,2 @@
-Both msgs have structurally same pattern.
+Both msgs have structurally same pattern and there is no handshake.
 Results in adversary repeating the msg and injective agreement failing.
